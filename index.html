@@ -157,7 +157,7 @@ body {
    3  scrim (лёгкое затемнение)
    4  слайды с панелями
   ===================================================================== */
-.scene { position: absolute; left: 0; top: 0; width: 1280px; height: 256px; display: block; z-index: 0; }
+.scene { position: absolute; left: 0; top: 0; width: 1280px; height: 256px; display: none; z-index: 0; }
 
 /* ===== ВИДЕО: два слота, плавная смена и бесшовный цикл ===== */
 .vid {
@@ -1606,6 +1606,8 @@ function hideNow(v) {
     v.pause();
 }
 
+function relVid(v){ try{v.pause();}catch(e){} v._file=""; v.removeAttribute("src"); try{v.load();}catch(e){} }
+
 function flushPending() {
     if (VID.pending === null) return;
     var f = VID.pending;
@@ -1613,6 +1615,7 @@ function flushPending() {
     vidSet(f);
 }
 function savePoster(v, file) {
+    try { if (localStorage.getItem("wx_poster_" + file)) return; } catch (e) {}
     try {
         var vw = v.videoWidth, vh = v.videoHeight;
         if (!vw || !vh) return;
@@ -1622,7 +1625,6 @@ function savePoster(v, file) {
         c.getContext("2d").drawImage(v, (1280 - w) / 2, (256 - h) * clipY(file) / 100, w, h);
         var u = c.toDataURL("image/jpeg", 0.85);
         localStorage.setItem("wx_poster_" + file, u);
-        localStorage.setItem("wx_poster", u);
     } catch (e) {}
 }
 /* смена ролика */
@@ -1639,7 +1641,7 @@ function vidSwitch(file) {
 
         VID.cur = idx;
         fadeIn(nv, VID.fade, function () {
-            if (old) hideNow(old);
+          if (old) { hideNow(old); relVid(old); }
             showSvg(false);                      // видео полностью закрывает небо — небо выключаем
                         setTimeout(function () { savePoster(nv, file); }, 1500);
             VID.busy = false;
@@ -1689,7 +1691,8 @@ function vidHide() {
     v.style.transition = "opacity " + VID.fade + "ms ease";
     v.style.opacity = "0";
     setTimeout(function () {
-        hideNow(v);
+hideNow(v);
+        relVid(v);
         VID.cur = -1;
         VID.busy = false;
         flushPending();
@@ -2490,7 +2493,7 @@ if (location.search.indexOf("debug") > -1) {
         window.INTRO_ON = true;                       // с этого момента фон погоды не трогаем
         if (firstRun) { v.style.transition = "none"; v.style.opacity = "1"; }   // при старте сразу чёрный, без показа погоды
         firstRun = false;
-
+if (!v.getAttribute("src")) { v.src = INTRO_FILE; v.load(); }
         function finish() {
             if (finished) return;
             finished = true;
@@ -2500,18 +2503,20 @@ if (location.search.indexOf("debug") > -1) {
             v.removeEventListener("error", finish);
             v.removeEventListener("timeupdate", onTime);
             window.INTRO_ON = false;
-            try { flushPending(); } catch (e) {}       // применить смену фона, пришедшую во время интро
-            var b = bg(); if (b) safePlay(b);
+try { flushPending(); } catch (e) {}       // применить смену фона, пришедшую во время интро
+if (VID.cur < 0 && !VID.busy) vidSet(VID.want || window.earlyVid || V.sunny);
+var b = bg(); if (b) safePlay(b);
             // последний кадр интро держим, пока фон погоды не готов — чёрного экрана не будет
             waitFor(function () { return !VID.busy; }, 6000, function () {
                 done();                                // показать слайд 1
                 v.style.transition = "opacity .4s ease"; v.style.opacity = "0";
-                setTimeout(function () { try { v.pause(); } catch (e) {} }, 450);
+setTimeout(function () { relVid(v); }, 450);
             });
         }
         function onPlaying() {
             v.style.transition = "none"; v.style.opacity = "1";
-            var b = bg(); if (b && !warmed) b.pause(); // одно видео за раз (но не в последние секунды)
+            var b = bg();
+if (b && !warmed) { relVid(b); b.style.transition = "none"; b.style.opacity = "0"; VID.cur = -1; VID.file = ""; }
             if (!started) {
                 started = true;
                 var len = (isFinite(v.duration) && v.duration > 0) ? v.duration : INTRO_MAX;
@@ -2529,7 +2534,7 @@ if (location.search.indexOf("debug") > -1) {
                 warmed = true;
                 window.INTRO_ON = false;                  // разрешаем смену фона
                 try { flushPending(); } catch (e) {}
-                var b = bg(); if (b) safePlay(b);         // запускаем погоду под интро
+               vidSet(VID.want || window.earlyVid || V.sunny);   // заново грузим фон под конец интро
             }
         }
         v.addEventListener("timeupdate", onTime);
@@ -2567,23 +2572,24 @@ if (location.search.indexOf("debug") > -1) {
    ===================================================================== */
 (function () {
     if (location.search.indexOf("noreload") > -1) return;
-var RELOAD_AFTER = 3 * 60 * 60 * 1000;   // 3 часа
+var RELOAD_AFTER = 2 * 60 * 60 * 1000;   // 2 часа
     var T_START = Date.now();
 
-    function tryReload() {
-        if (Date.now() - T_START < RELOAD_AFTER) return;
-        var iv = document.getElementById("introVid");
-        if (window.INTRO_ON || (iv && iv.style.opacity === "1")) return;   // интро идёт — не трогаем
-        var x = new XMLHttpRequest();
-        // ?chk=... идёт мимо service worker, прямо в сеть — это настоящая проверка
-        x.open("GET", location.pathname + "?chk=" + new Date().getTime(), true);
-        x.timeout = 15000;
-        x.onreadystatechange = function () {
-            if (x.readyState !== 4) return;
-            if (x.status === 200 && x.responseText.length > 1000) location.reload();
-        };
-        x.send();
-    }
+   function tryReload() {
+    var d = nowLocal(), up = Date.now() - T_START;
+    var due = up >= RELOAD_AFTER || (d.getHours() === 6 && up >= 30 * 60 * 1000);
+    if (!due) return;
+    var iv = document.getElementById("introVid");
+    if (window.INTRO_ON || (iv && iv.style.opacity === "1")) return;
+    var x = new XMLHttpRequest();
+    x.open("GET", location.pathname + "?chk=" + new Date().getTime(), true);
+    x.timeout = 15000;
+    x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        if (x.status === 200 && x.responseText.length > 1000) location.reload();
+    };
+    x.send();
+}
     setInterval(tryReload, 60 * 1000);
 })();
 </script>

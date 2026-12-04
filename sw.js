@@ -7,7 +7,7 @@
 // Новое видео/шрифт добавил — впиши его в ASSET_LIST ниже (хотя и без этого оно закэшируется при первом показе).
 
 var CACHE  = 'weather-screen-v12';
-var ASSETS = 'weather-assets-v7';
+var ASSETS = 'weather-assets-v8';
 
 var ASSET_LIST = [
   'fonts/SF-Pro-Display-Regular.woff2',
@@ -135,7 +135,9 @@ self.addEventListener('fetch', function (e) {
   // HTML: СНАЧАЛА СЕТЬ (свежая версия), если сети нет или она тормозит >4 с — копия из кэша
   e.respondWith(
     Promise.race([fetch(req.url, { cache: 'no-cache' }), timeout(4000)]).then(function (res) {
-      if (res && res.ok) { var c2 = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, c2); }); }
+      if (!res || !res.ok) throw new Error('bad response');   // ошибка сервера -> берём копию из кэша
+      var c2 = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(req, c2); });
       return res;
     }).catch(function () {
       return caches.match(req).then(function (hit) {
