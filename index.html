@@ -2556,7 +2556,39 @@ if (location.search.indexOf("debug") > -1) {
     if (!NOINTRO) { v.muted = true; v.defaultMuted = true; v.loop = false; v.src = INTRO_FILE; v.load(); }
     next();
 })();
+
+
+/* =====================================================================
+   ПЕРИОДИЧЕСКАЯ ПЕРЕЗАГРУЗКА СТРАНИЦЫ (против накопления памяти на слабом плеере)
+   Раз в RELOAD_AFTER страница перезагружает саму себя, но только если:
+     • сайт реально доступен (иначе остаёмся как есть и пробуем снова через минуту)
+     • сейчас НЕ идёт интро (перезагрузка приходится на слайды)
+   Отключить для проверки: index.html?noreload
+   ===================================================================== */
+(function () {
+    if (location.search.indexOf("noreload") > -1) return;
+var RELOAD_AFTER = 3 * 60 * 60 * 1000;   // 3 часа
+    var T_START = Date.now();
+
+    function tryReload() {
+        if (Date.now() - T_START < RELOAD_AFTER) return;
+        var iv = document.getElementById("introVid");
+        if (window.INTRO_ON || (iv && iv.style.opacity === "1")) return;   // интро идёт — не трогаем
+        var x = new XMLHttpRequest();
+        // ?chk=... идёт мимо service worker, прямо в сеть — это настоящая проверка
+        x.open("GET", location.pathname + "?chk=" + new Date().getTime(), true);
+        x.timeout = 15000;
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            if (x.status === 200 && x.responseText.length > 1000) location.reload();
+        };
+        x.send();
+    }
+    setInterval(tryReload, 60 * 1000);
+})();
 </script>
 
 </body>
 </html>
+
+
