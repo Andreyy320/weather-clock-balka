@@ -1846,6 +1846,7 @@ function setCardFx(code, isDay) { return; }
 var slideEls = [document.getElementById("slide1"), document.getElementById("slide2")];
 var curSlide = 0;
 function showSlide(i) {
+    if (typeof MONTHS !== "undefined") { try { tick(); } catch (e) {} }
     curSlide = i;
     if (i === 1 && LASTD && !lastDaysHtml) { ENS_TRIED = true; try { renderDays(LASTD); } catch (e) {} }   // слайд 2 никогда не показываем пустым
     for (var k = 0; k < slideEls.length; k++) {
